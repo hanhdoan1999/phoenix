@@ -17,7 +17,7 @@
 <meta property="og:title" content="Role-Based Access Control in Supabase: From Login to Row Level Security | Hanh Doan">
 <meta property="og:description" content="How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.">
 <meta property="og:url" content="https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac">
-<meta property="og:image" content="https://phoenix-teal-kappa.vercel.app/og.jpg">
+<meta property="og:image" content="https://phoenix-teal-kappa.vercel.app/blog/og/supabase-rbac.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="article:published_time" content="2026-12-05">
@@ -29,7 +29,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Role-Based Access Control in Supabase: From Login to Row Level Security | Hanh Doan">
 <meta name="twitter:description" content="How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.">
-<meta name="twitter:image" content="https://phoenix-teal-kappa.vercel.app/og.jpg">
+<meta name="twitter:image" content="https://phoenix-teal-kappa.vercel.app/blog/og/supabase-rbac.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400..700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
@@ -50,12 +50,17 @@
   <div class="bwrap">
     <a class="back" href="/blog">&larr; All writing</a>
     <header class="post-head">
-      <p class="label">Supabase, from the inside</p>
+      <p class="label"><a href="/blog/series/supabase">Supabase, from the inside</a> &middot; Part 1</p>
       <h1>Role-Based Access Control in Supabase: From Login to Row Level Security</h1>
       <p class="dek">How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.</p>
       <p class="meta"><time datetime="2026-12-05">5 December 2026</time> &middot; 7 min read</p>
       <div class="tags"><span class="tag">Supabase</span><span class="tag">PostgreSQL</span><span class="tag">Security</span><span class="tag">NextJS</span><span class="tag">RBAC</span></div>
     </header>
+    <details class="series-box">
+      <summary><span>Part 1 of 5</span> in <strong>Supabase, from the inside</strong></summary>
+      <ol><li class="current" aria-current="page"><span class="sp-n">01</span><span>Role-Based Access Control in Supabase: From Login to Row Level Security</span></li><li class="soon"><span class="sp-n">02</span><span>Storage: private buckets, signed URLs and policies on files <em>coming soon</em></span></li><li class="soon"><span class="sp-n">03</span><span>Realtime: private channels that respect your access rules <em>coming soon</em></span></li><li class="soon"><span class="sp-n">04</span><span>Edge Functions, scheduled jobs and Stripe payments <em>coming soon</em></span></li><li class="soon"><span class="sp-n">05</span><span>Multi-tenant data: one database, many organisations <em>coming soon</em></span></li></ol>
+      <a class="series-all" href="/blog/series/supabase">About this series &rarr;</a>
+    </details>
     <div class="post-grid">
       <article class="prose">
 <p>In a traditional web app, your backend sits between the browser and the database, and that is where you check permissions. Supabase removes that middle layer: the browser talks to Postgres through an auto-generated API, using a key that is public by design.</p>
@@ -292,6 +297,250 @@ $$;</code></pre></div>
 <li><strong>Permissive policies combine with OR.</strong> The two update policies don&#39;t conflict: a row is updatable if either one allows it.</li>
 <li><strong>Wrapping in <code>(select ...)</code>.</strong> <code>(select auth.uid())</code> lets Postgres evaluate the function once per query instead of once per row, which matters on large tables. An index on <code>author_id</code> does the rest.</li>
 </ul>
+<p>The fastest way to feel how these policies combine is to run them. The demo below applies the same rules to a small <code>posts</code> table: switch users, then try to edit, publish or delete.</p>
+<figure class="demo" id="demo-rls-roles">
+<!-- Embedded in a post with ::demo[rls-roles]. Mirrors the policies in Step 5 of supabase-rbac.md. -->
+<div class="demo-head">
+  <p class="demo-kicker">Try it</p>
+  <p class="demo-title">Same table, five users, five different answers</p>
+  <p class="demo-sub">Pick who is signed in. The list shows the rows the <code>posts_select</code> policy returns for that JWT, and each button runs the matching query against the policies above.</p>
+</div>
+
+<div class="demo-ui">
+  <div class="rr-users" role="radiogroup" aria-label="Signed in as"></div>
+  <p class="rr-jwt" aria-live="polite"></p>
+
+  <div class="rr-bar">
+    <label class="rr-switch"><input type="checkbox" class="rr-hidden"> Show rows RLS hides</label>
+    <span class="rr-bar-btns">
+      <button type="button" class="rr-btn rr-new">+ New draft</button>
+      <button type="button" class="rr-btn rr-ghost rr-reset">Reset</button>
+    </span>
+  </div>
+
+  <ul class="rr-rows" aria-label="Rows returned by select * from posts"></ul>
+
+  <div class="rr-log" aria-live="polite">
+    <p class="rr-log-empty">Click an action to see the query, the result and the policy that decided it.</p>
+  </div>
+</div>
+
+<p class="demo-fallback">This demo needs JavaScript. The permission matrix earlier in the article shows the same rules.</p>
+
+<style>
+.demo .rr-users { display: flex; flex-wrap: wrap; gap: 6px; }
+.demo .rr-user { font: 500 0.78rem var(--font-mono); color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px; padding: 6px 12px; cursor: pointer; min-height: 36px; }
+.demo .rr-user b { color: var(--fg); font-weight: 600; }
+.demo .rr-user[aria-checked="true"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
+.demo .rr-user[aria-checked="true"] b { color: var(--accent-ink); }
+.demo .rr-jwt { font: 400 0.76rem/1.5 var(--font-mono); color: var(--muted); background: #0A0D19; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 12px 0 0; overflow-wrap: anywhere; }
+.demo .rr-jwt .k { color: #9FC4F0; } .demo .rr-jwt .s { color: #A8D8B9; } .demo .rr-jwt .n { color: #F09A7A; }
+.demo .rr-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 10px; }
+.demo .rr-switch { font: 400 0.78rem var(--font-mono); color: var(--muted); display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.demo .rr-switch input { accent-color: var(--accent); width: 16px; height: 16px; }
+.demo .rr-bar-btns { display: inline-flex; gap: 6px; }
+.demo .rr-btn { font: 500 0.74rem var(--font-mono); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-height: 32px; cursor: pointer; }
+.demo .rr-btn:hover { border-color: var(--accent); }
+.demo .rr-ghost { color: var(--muted); }
+.demo .rr-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.demo .rr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
+.demo .rr-row.hidden { opacity: 0.45; border-style: dashed; }
+.demo .rr-row.flash { border-color: var(--accent); }
+.demo .rr-main { flex: 1 1 220px; display: grid; gap: 2px; }
+.demo .rr-t { font: 600 0.95rem/1.3 var(--font-read); color: var(--fg); }
+.demo .rr-m { font: 400 0.72rem var(--font-mono); color: var(--muted); }
+.demo .rr-st { font: 600 0.66rem var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; border-radius: 99px; padding: 2px 8px; border: 1px solid var(--line); }
+.demo .rr-st.published { color: #A8D8B9; border-color: #3C5A4A; }
+.demo .rr-st.draft { color: #F5B94A; border-color: #5A4A2A; }
+.demo .rr-acts { display: flex; gap: 6px; }
+.demo .rr-why { flex-basis: 100%; font: 400 0.72rem var(--font-mono); color: var(--muted); }
+.demo .rr-empty { font: 400 0.8rem var(--font-mono); color: var(--muted); padding: 10px 2px; }
+.demo .rr-log { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.demo .rr-log-empty { font: 400 0.76rem var(--font-mono); color: var(--muted); margin: 0; }
+.demo .rr-entry { border: 1px solid var(--line); border-left-width: 3px; border-radius: 10px; padding: 10px 12px; background: #0A0D19; }
+.demo .rr-entry.ok { border-left-color: #6FBF8E; }
+.demo .rr-entry.zero { border-left-color: var(--accent); }
+.demo .rr-entry.err { border-left-color: var(--wine); }
+.demo .rr-sql { font: 400 0.74rem/1.5 var(--font-mono); color: #D9DEEA; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.demo .rr-res { font: 600 0.74rem var(--font-mono); margin: 6px 0 2px; }
+.demo .rr-entry.ok .rr-res { color: #A8D8B9; } .demo .rr-entry.zero .rr-res { color: var(--accent); } .demo .rr-entry.err .rr-res { color: #F08A9C; }
+.demo .rr-exp { font: 400 0.85rem/1.5 var(--font-read); color: var(--muted); margin: 0; }
+</style>
+
+<script>
+(function () {
+  var root = document.currentScript.closest('.demo');
+  if (!root) return;
+
+  var USERS = [
+    { id: null, name: 'Visitor', role: null, note: 'signed out' },
+    { id: 'lan', name: 'Lan', role: 'reader' },
+    { id: 'minh', name: 'Minh', role: 'author' },
+    { id: 'thu', name: 'Thu', role: 'editor' },
+    { id: 'an', name: 'An', role: 'admin' }
+  ];
+  var NAMES = { lan: 'Lan', minh: 'Minh', thu: 'Thu', an: 'An', bao: 'Bao' };
+  var START = [
+    { id: 1, title: 'Hello, Supabase', status: 'published', author: 'minh' },
+    { id: 2, title: 'Notes on RLS', status: 'draft', author: 'minh' },
+    { id: 3, title: 'Edge Functions 101', status: 'draft', author: 'bao' },
+    { id: 4, title: 'Roadmap for next year', status: 'published', author: 'thu' },
+    { id: 5, title: 'Admin checklist', status: 'draft', author: 'an' }
+  ];
+
+  var rows, nextId, me = USERS[2], showHidden = false;
+  function reset() { rows = START.map(function (r) { return Object.assign({}, r); }); nextId = 6; }
+  reset();
+
+  var $ = function (s) { return root.querySelector(s); };
+  var usersEl = $('.rr-users'), jwtEl = $('.rr-jwt'), rowsEl = $('.rr-rows'), logEl = $('.rr-log');
+
+  // The policies from Step 5, as plain functions
+  function uid() { return me.id; }
+  function hasRole(list) { return me.role !== null && list.indexOf(me.role) >= 0; }
+  function canSelect(r) {
+    if (r.status === 'published') return 'status = \'published\'';
+    if (uid() && r.author === uid()) return 'author_id = auth.uid()';
+    if (hasRole(['editor', 'admin'])) return 'has_role(\'{editor,admin}\')';
+    return null;
+  }
+  function updOwnUsing(r) { return !!uid() && r.author === uid() && r.status === 'draft' && hasRole(['author']); }
+  function updEditor() { return hasRole(['editor', 'admin']); }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function renderUsers() {
+    usersEl.innerHTML = USERS.map(function (u, i) {
+      var label = u.role ? '<b>' + u.name + '</b> · ' + u.role : '<b>Visitor</b> · ' + u.note;
+      return '<button type="button" class="rr-user" role="radio" data-i="' + i + '" aria-checked="' + (u === me) + '">' + label + '</button>';
+    }).join('');
+    jwtEl.innerHTML = me.id
+      ? 'JWT { <span class="k">sub</span>: <span class="s">"' + me.id + '"</span>, <span class="k">role</span>: <span class="s">"authenticated"</span>, <span class="k">user_role</span>: <span class="s">"' + me.role + '"</span> }'
+      : 'No JWT. Requests use the publishable key, so Postgres runs them as <span class="k">anon</span> and <span class="k">auth.uid()</span> is <span class="n">null</span>.';
+  }
+
+  function renderRows(flashId) {
+    var html = '', visible = 0;
+    rows.forEach(function (r) {
+      var why = canSelect(r);
+      if (why) visible++;
+      if (!why && !showHidden) return;
+      html += '<li class="rr-row' + (why ? '' : ' hidden') + (r.id === flashId ? ' flash' : '') + '">' +
+        '<span class="rr-main"><span class="rr-t">' + esc(r.title) + '</span>' +
+        '<span class="rr-m">#' + r.id + ' · by ' + NAMES[r.author] + '</span></span>' +
+        '<span class="rr-st ' + r.status + '">' + r.status + '</span>' +
+        (why
+          ? '<span class="rr-acts"><button type="button" class="rr-btn" data-act="edit" data-id="' + r.id + '">Edit</button>' +
+            (r.status === 'draft' ? '<button type="button" class="rr-btn" data-act="publish" data-id="' + r.id + '">Publish</button>' : '') +
+            '<button type="button" class="rr-btn" data-act="delete" data-id="' + r.id + '">Delete</button></span>' +
+            '<span class="rr-why">visible because ' + why + '</span>'
+          : '<span class="rr-why">filtered out by posts_select: this user never receives this row</span>') +
+        '</li>';
+    });
+    if (!visible && !showHidden) html = '<li class="rr-empty">select returned 0 rows</li>';
+    rowsEl.innerHTML = html;
+  }
+
+  function log(kind, sql, result, explain) {
+    var empty = logEl.querySelector('.rr-log-empty');
+    if (empty) empty.remove();
+    var el = document.createElement('div');
+    el.className = 'rr-entry ' + kind;
+    el.innerHTML = '<p class="rr-sql">' + esc(sql) + '</p><p class="rr-res">' + esc(result) + '</p><p class="rr-exp">' + explain + '</p>';
+    logEl.prepend(el);
+    while (logEl.children.length > 3) logEl.lastElementChild.remove();
+  }
+
+  function denyAnon(sql) {
+    log('err', sql, 'ERROR 42501: permission denied for table posts',
+      'Stopped at the GRANT layer, before RLS: <code>anon</code> was only granted <code>select</code>.');
+  }
+
+  function act(kind, id) {
+    var r = rows.find(function (x) { return x.id === id; });
+    var who = me.id ? me.name + ' (' + me.role + ')' : 'A visitor';
+
+    if (kind === 'edit') {
+      var sql = 'update posts set title = title || \' (edited)\' where id = ' + id + ';';
+      if (!me.id) return denyAnon(sql);
+      var viaOwn = updOwnUsing(r), viaEd = updEditor();
+      if (!viaOwn && !viaEd) {
+        return log('zero', sql, 'UPDATE 0', who + ' can see this row but no update policy\'s <code>using</code> matches it, so it is silently skipped. No error: the app has to treat 0 rows as "not allowed".');
+      }
+      r.title += ' (edited)';
+      renderRows(id);
+      return log('ok', sql, 'UPDATE 1', 'Allowed by <code>' + (viaOwn ? 'posts_update_own_draft' : 'posts_update_editor') + '</code>: <code>using</code> found the row and the new row passed <code>with check</code>.');
+    }
+
+    if (kind === 'publish') {
+      var sqlP = 'update posts set status = \'published\' where id = ' + id + ';';
+      if (!me.id) return denyAnon(sqlP);
+      var ownP = updOwnUsing(r), edP = updEditor();
+      if (!ownP && !edP) {
+        return log('zero', sqlP, 'UPDATE 0', 'No update policy\'s <code>using</code> matches this row for ' + who + ', so nothing changes and no error is raised.');
+      }
+      if (!edP) {
+        return log('err', sqlP, 'ERROR 42501: new row violates row-level security policy for table "posts"',
+          '<code>using</code> let ' + who + ' reach their own draft, but the new row fails every <code>with check</code>: <code>posts_update_own_draft</code> requires <code>status = \'draft\'</code>. This is what stops authors publishing themselves.');
+      }
+      r.status = 'published';
+      renderRows(id);
+      return log('ok', sqlP, 'UPDATE 1', 'Allowed by <code>posts_update_editor</code>: editors and admins may change the status.');
+    }
+
+    if (kind === 'delete') {
+      var sqlD = 'delete from posts where id = ' + id + ';';
+      if (!me.id) return denyAnon(sqlD);
+      if (!hasRole(['admin'])) {
+        return log('zero', sqlD, 'DELETE 0', 'Only <code>posts_delete_admin</code> allows deletes, and its <code>using</code> is false for ' + who + '. The row stays, silently.');
+      }
+      rows = rows.filter(function (x) { return x.id !== id; });
+      renderRows();
+      return log('ok', sqlD, 'DELETE 1', 'Allowed by <code>posts_delete_admin</code>.');
+    }
+
+    if (kind === 'new') {
+      var title = 'Draft #' + nextId;
+      var sqlN = 'insert into posts (title, status, author_id)\nvalues (\'' + title + '\', \'draft\', auth.uid());';
+      if (!me.id) return denyAnon(sqlN);
+      if (!hasRole(['author', 'editor', 'admin'])) {
+        return log('err', sqlN, 'ERROR 42501: new row violates row-level security policy for table "posts"',
+          'Inserts are checked with <code>with check</code>, and a failed check is an error, not 0 rows. <code>posts_insert</code> requires the author, editor or admin role.');
+      }
+      rows.push({ id: nextId, title: title, status: 'draft', author: me.id });
+      renderRows(nextId++);
+      return log('ok', sqlN, 'INSERT 0 1', 'Allowed by <code>posts_insert</code>: the row is a draft owned by the user who inserted it.');
+    }
+  }
+
+  usersEl.addEventListener('click', function (e) {
+    var b = e.target.closest('.rr-user'); if (!b) return;
+    me = USERS[+b.dataset.i];
+    renderUsers(); renderRows();
+  });
+  usersEl.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    var i = USERS.indexOf(me) + (e.key === 'ArrowRight' ? 1 : -1);
+    me = USERS[(i + USERS.length) % USERS.length];
+    renderUsers(); renderRows();
+    usersEl.querySelector('[aria-checked="true"]').focus();
+  });
+  rowsEl.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]'); if (b) act(b.dataset.act, +b.dataset.id);
+  });
+  $('.rr-new').addEventListener('click', function () { act('new'); });
+  $('.rr-reset').addEventListener('click', function () {
+    reset(); renderRows();
+    logEl.innerHTML = '<p class="rr-log-empty">Data reset. Click an action to see the query, the result and the policy that decided it.</p>';
+  });
+  $('.rr-hidden').addEventListener('change', function (e) { showHidden = e.target.checked; renderRows(); });
+
+  renderUsers(); renderRows();
+  root.classList.add('ready');
+})();
+</script>
+</figure>
+
 <h2 id="step-6-the-frontend-shows-the-database-decides"><a class="anchor" href="#step-6-the-frontend-shows-the-database-decides" aria-hidden="true" tabindex="-1">#</a>Step 6: The frontend shows, the database decides</h2>
 <p>In a Next.js App Router project, I read the role on the server to decide which buttons to render:</p>
 <div class="code"><span class="code-lang">ts</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-ts"><span class="hljs-keyword">const</span> supabase = <span class="hljs-keyword">await</span> <span class="hljs-title function_">createClient</span>()            <span class="hljs-comment">// @supabase/ssr, session stored in cookies</span>
@@ -349,6 +598,10 @@ $$;</code></pre></div>
       </article>
       <aside class="toc" aria-label="On this page"><p>On this page</p><ol><li><a href="#the-three-layers-every-request-goes-through">The three layers every request goes through</a></li><li><a href="#the-example-a-blog-with-four-roles">The example: a blog with four roles</a></li><li><a href="#step-1-keep-roles-in-their-own-table">Step 1: Keep roles in their own table</a></li><li><a href="#step-2-assign-a-default-role-with-a-trigger">Step 2: Assign a default role with a trigger</a></li><li><a href="#step-3-put-the-role-into-the-jwt">Step 3: Put the role into the JWT</a></li><li><a href="#step-4-one-helper-for-every-policy">Step 4: One helper for every policy</a></li><li><a href="#step-5-policies-with-using-and-with-check">Step 5: Policies with using and with check</a></li><li><a href="#step-6-the-frontend-shows-the-database-decides">Step 6: The frontend shows, the database decides</a></li><li><a href="#step-7-test-that-roles-can-t-see-each-other-s-data">Step 7: Test that roles can&#39;t see each other&#39;s data</a></li><li><a href="#pitfalls-to-check-for-in-every-supabase-project">Pitfalls to check for in every Supabase project</a></li><li><a href="#where-this-design-goes-next">Where this design goes next</a></li></ol></aside>
     </div>
+    <nav class="series-nav" aria-label="Supabase, from the inside">
+      <span></span>
+      <div class="sn next soon"><span class="sn-l">Next &rarr; &middot; Part 2 &middot; coming soon</span><span class="sn-t">Storage: private buckets, signed URLs and policies on files</span></div>
+    </nav>
     <section class="cta">
       <h2>Building something on Supabase?</h2>
       <p>I design the schema, the access rules and the tests that prove them. Tell me what you are building.</p>
@@ -362,7 +615,7 @@ $$;</code></pre></div>
     <span><a href="/blog/rss.xml">RSS</a> &middot; <a href="/#contact">Contact</a> &middot; <a href="/">Portfolio</a></span>
   </div>
 </footer>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Role-Based Access Control in Supabase: From Login to Row Level Security","description":"How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.","datePublished":"2026-12-05","author":{"@type":"Person","name":"Hanh Doan","url":"https://phoenix-teal-kappa.vercel.app"},"url":"https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac","keywords":"Supabase, PostgreSQL, Security, NextJS, RBAC"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Role-Based Access Control in Supabase: From Login to Row Level Security","description":"How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.","datePublished":"2026-12-05","author":{"@type":"Person","name":"Hanh Doan","url":"https://phoenix-teal-kappa.vercel.app"},"url":"https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac","keywords":"Supabase, PostgreSQL, Security, NextJS, RBAC","image":"https://phoenix-teal-kappa.vercel.app/blog/og/supabase-rbac.png","isPartOf":{"@type":"CreativeWorkSeries","name":"Supabase, from the inside","url":"https://phoenix-teal-kappa.vercel.app/blog/series/supabase"}}</script>
 <script>
 document.addEventListener('click', function (e) {
   var b = e.target.closest('.copy'); if (!b) return;

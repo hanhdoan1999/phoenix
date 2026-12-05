@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Supabase, from the inside, a series | Hanh Doan</title>
+<meta name="description" content="How the pieces of Supabase fit together in a real product: access control, files, realtime, server code and multi-tenant data. Written part by part as I build.">
+<meta name="author" content="Hanh Doan">
+<meta name="theme-color" content="#070A12">
+<link rel="canonical" href="https://phoenix-teal-kappa.vercel.app/blog/series/supabase">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="alternate" type="application/rss+xml" title="Hanh Doan, writing" href="/blog/rss.xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hanh Doan">
+<meta property="og:title" content="Supabase, from the inside, a series | Hanh Doan">
+<meta property="og:description" content="How the pieces of Supabase fit together in a real product: access control, files, realtime, server code and multi-tenant data. Written part by part as I build.">
+<meta property="og:url" content="https://phoenix-teal-kappa.vercel.app/blog/series/supabase">
+<meta property="og:image" content="https://phoenix-teal-kappa.vercel.app/blog/og/series-supabase.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Supabase, from the inside, a series | Hanh Doan">
+<meta name="twitter:description" content="How the pieces of Supabase fit together in a real product: access control, files, realtime, server code and multi-tenant data. Written part by part as I build.">
+<meta name="twitter:image" content="https://phoenix-teal-kappa.vercel.app/blog/og/series-supabase.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400..700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<link rel="stylesheet" href="/blog/blog.css">
+</head>
+<body>
+<header class="bhead">
+  <div class="bwrap bhead-in">
+    <a class="brand" href="/"><i aria-hidden="true"></i>Hanh Doan</a>
+    <nav aria-label="Site">
+      <a href="/#work">Work</a>
+      <a href="/blog" aria-current="page">Writing</a>
+      <a href="/#contact">Contact</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <div class="bwrap">
+    <a class="back" href="/blog">&larr; All writing</a>
+    <header class="list-head">
+      <p class="label">Series &middot; 5 parts</p>
+      <h1>Supabase, from the inside</h1>
+      <p class="dek">How the pieces of Supabase fit together in a real product: access control, files, realtime, server code and multi-tenant data. Written part by part as I build.</p>
+    </header>
+    <ol class="cards series-parts">
+      <li class="card">
+        <a href="/blog/supabase-rbac">
+          <span class="sp-n">Part 1</span>
+          <h2>Role-Based Access Control in Supabase: From Login to Row Level Security</h2>
+          <p>How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.</p>
+          <p class="meta"><time datetime="2026-12-05">5 December 2026</time> &middot; 7 min read</p>
+        </a>
+      </li>
+      <li class="card soon"><div><span class="sp-n">Part 2</span><h2>Storage: private buckets, signed URLs and policies on files</h2><p class="meta">Coming soon</p></div></li>
+      <li class="card soon"><div><span class="sp-n">Part 3</span><h2>Realtime: private channels that respect your access rules</h2><p class="meta">Coming soon</p></div></li>
+      <li class="card soon"><div><span class="sp-n">Part 4</span><h2>Edge Functions, scheduled jobs and Stripe payments</h2><p class="meta">Coming soon</p></div></li>
+      <li class="card soon"><div><span class="sp-n">Part 5</span><h2>Multi-tenant data: one database, many organisations</h2><p class="meta">Coming soon</p></div></li>
+    </ol>
+  </div>
+</main>
+<footer class="bfoot">
+  <div class="bwrap bfoot-in">
+    <span>&copy; 2026 Hanh Doan</span>
+    <span><a href="/blog/rss.xml">RSS</a> &middot; <a href="/#contact">Contact</a> &middot; <a href="/">Portfolio</a></span>
+  </div>
+</footer>
+</body>
+</html>
