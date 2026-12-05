@@ -1,0 +1,13 @@
+{
+  "supabase": {
+    "title": "Supabase, from the inside",
+    "description": "How the pieces of Supabase fit together in a real product: access control, files, realtime, server code and multi-tenant data. Written part by part as I build.",
+    "parts": [
+      { "slug": "supabase-rbac", "title": "Role-Based Access Control in Supabase: From Login to Row Level Security" },
+      { "title": "Storage: private buckets, signed URLs and policies on files" },
+      { "title": "Realtime: private channels that respect your access rules" },
+      { "title": "Edge Functions, scheduled jobs and Stripe payments" },
+      { "title": "Multi-tenant data: one database, many organisations" }
+    ]
+  }
+}

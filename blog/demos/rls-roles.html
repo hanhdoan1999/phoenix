@@ -1,0 +1,240 @@
+<!-- Embedded in a post with ::demo[rls-roles]. Mirrors the policies in Step 5 of supabase-rbac.md. -->
+<div class="demo-head">
+  <p class="demo-kicker">Try it</p>
+  <p class="demo-title">Same table, five users, five different answers</p>
+  <p class="demo-sub">Pick who is signed in. The list shows the rows the <code>posts_select</code> policy returns for that JWT, and each button runs the matching query against the policies above.</p>
+</div>
+
+<div class="demo-ui">
+  <div class="rr-users" role="radiogroup" aria-label="Signed in as"></div>
+  <p class="rr-jwt" aria-live="polite"></p>
+
+  <div class="rr-bar">
+    <label class="rr-switch"><input type="checkbox" class="rr-hidden"> Show rows RLS hides</label>
+    <span class="rr-bar-btns">
+      <button type="button" class="rr-btn rr-new">+ New draft</button>
+      <button type="button" class="rr-btn rr-ghost rr-reset">Reset</button>
+    </span>
+  </div>
+
+  <ul class="rr-rows" aria-label="Rows returned by select * from posts"></ul>
+
+  <div class="rr-log" aria-live="polite">
+    <p class="rr-log-empty">Click an action to see the query, the result and the policy that decided it.</p>
+  </div>
+</div>
+
+<p class="demo-fallback">This demo needs JavaScript. The permission matrix earlier in the article shows the same rules.</p>
+
+<style>
+.demo .rr-users { display: flex; flex-wrap: wrap; gap: 6px; }
+.demo .rr-user { font: 500 0.78rem var(--font-mono); color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px; padding: 6px 12px; cursor: pointer; min-height: 36px; }
+.demo .rr-user b { color: var(--fg); font-weight: 600; }
+.demo .rr-user[aria-checked="true"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
+.demo .rr-user[aria-checked="true"] b { color: var(--accent-ink); }
+.demo .rr-jwt { font: 400 0.76rem/1.5 var(--font-mono); color: var(--muted); background: #0A0D19; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 12px 0 0; overflow-wrap: anywhere; }
+.demo .rr-jwt .k { color: #9FC4F0; } .demo .rr-jwt .s { color: #A8D8B9; } .demo .rr-jwt .n { color: #F09A7A; }
+.demo .rr-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 10px; }
+.demo .rr-switch { font: 400 0.78rem var(--font-mono); color: var(--muted); display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.demo .rr-switch input { accent-color: var(--accent); width: 16px; height: 16px; }
+.demo .rr-bar-btns { display: inline-flex; gap: 6px; }
+.demo .rr-btn { font: 500 0.74rem var(--font-mono); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-height: 32px; cursor: pointer; }
+.demo .rr-btn:hover { border-color: var(--accent); }
+.demo .rr-ghost { color: var(--muted); }
+.demo .rr-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.demo .rr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
+.demo .rr-row.hidden { opacity: 0.45; border-style: dashed; }
+.demo .rr-row.flash { border-color: var(--accent); }
+.demo .rr-main { flex: 1 1 220px; display: grid; gap: 2px; }
+.demo .rr-t { font: 600 0.95rem/1.3 var(--font-read); color: var(--fg); }
+.demo .rr-m { font: 400 0.72rem var(--font-mono); color: var(--muted); }
+.demo .rr-st { font: 600 0.66rem var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; border-radius: 99px; padding: 2px 8px; border: 1px solid var(--line); }
+.demo .rr-st.published { color: #A8D8B9; border-color: #3C5A4A; }
+.demo .rr-st.draft { color: #F5B94A; border-color: #5A4A2A; }
+.demo .rr-acts { display: flex; gap: 6px; }
+.demo .rr-why { flex-basis: 100%; font: 400 0.72rem var(--font-mono); color: var(--muted); }
+.demo .rr-empty { font: 400 0.8rem var(--font-mono); color: var(--muted); padding: 10px 2px; }
+.demo .rr-log { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.demo .rr-log-empty { font: 400 0.76rem var(--font-mono); color: var(--muted); margin: 0; }
+.demo .rr-entry { border: 1px solid var(--line); border-left-width: 3px; border-radius: 10px; padding: 10px 12px; background: #0A0D19; }
+.demo .rr-entry.ok { border-left-color: #6FBF8E; }
+.demo .rr-entry.zero { border-left-color: var(--accent); }
+.demo .rr-entry.err { border-left-color: var(--wine); }
+.demo .rr-sql { font: 400 0.74rem/1.5 var(--font-mono); color: #D9DEEA; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.demo .rr-res { font: 600 0.74rem var(--font-mono); margin: 6px 0 2px; }
+.demo .rr-entry.ok .rr-res { color: #A8D8B9; } .demo .rr-entry.zero .rr-res { color: var(--accent); } .demo .rr-entry.err .rr-res { color: #F08A9C; }
+.demo .rr-exp { font: 400 0.85rem/1.5 var(--font-read); color: var(--muted); margin: 0; }
+</style>
+
+<script>
+(function () {
+  var root = document.currentScript.closest('.demo');
+  if (!root) return;
+
+  var USERS = [
+    { id: null, name: 'Visitor', role: null, note: 'signed out' },
+    { id: 'lan', name: 'Lan', role: 'reader' },
+    { id: 'minh', name: 'Minh', role: 'author' },
+    { id: 'thu', name: 'Thu', role: 'editor' },
+    { id: 'an', name: 'An', role: 'admin' }
+  ];
+  var NAMES = { lan: 'Lan', minh: 'Minh', thu: 'Thu', an: 'An', bao: 'Bao' };
+  var START = [
+    { id: 1, title: 'Hello, Supabase', status: 'published', author: 'minh' },
+    { id: 2, title: 'Notes on RLS', status: 'draft', author: 'minh' },
+    { id: 3, title: 'Edge Functions 101', status: 'draft', author: 'bao' },
+    { id: 4, title: 'Roadmap for next year', status: 'published', author: 'thu' },
+    { id: 5, title: 'Admin checklist', status: 'draft', author: 'an' }
+  ];
+
+  var rows, nextId, me = USERS[2], showHidden = false;
+  function reset() { rows = START.map(function (r) { return Object.assign({}, r); }); nextId = 6; }
+  reset();
+
+  var $ = function (s) { return root.querySelector(s); };
+  var usersEl = $('.rr-users'), jwtEl = $('.rr-jwt'), rowsEl = $('.rr-rows'), logEl = $('.rr-log');
+
+  // The policies from Step 5, as plain functions
+  function uid() { return me.id; }
+  function hasRole(list) { return me.role !== null && list.indexOf(me.role) >= 0; }
+  function canSelect(r) {
+    if (r.status === 'published') return 'status = \'published\'';
+    if (uid() && r.author === uid()) return 'author_id = auth.uid()';
+    if (hasRole(['editor', 'admin'])) return 'has_role(\'{editor,admin}\')';
+    return null;
+  }
+  function updOwnUsing(r) { return !!uid() && r.author === uid() && r.status === 'draft' && hasRole(['author']); }
+  function updEditor() { return hasRole(['editor', 'admin']); }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function renderUsers() {
+    usersEl.innerHTML = USERS.map(function (u, i) {
+      var label = u.role ? '<b>' + u.name + '</b> · ' + u.role : '<b>Visitor</b> · ' + u.note;
+      return '<button type="button" class="rr-user" role="radio" data-i="' + i + '" aria-checked="' + (u === me) + '">' + label + '</button>';
+    }).join('');
+    jwtEl.innerHTML = me.id
+      ? 'JWT { <span class="k">sub</span>: <span class="s">"' + me.id + '"</span>, <span class="k">role</span>: <span class="s">"authenticated"</span>, <span class="k">user_role</span>: <span class="s">"' + me.role + '"</span> }'
+      : 'No JWT. Requests use the publishable key, so Postgres runs them as <span class="k">anon</span> and <span class="k">auth.uid()</span> is <span class="n">null</span>.';
+  }
+
+  function renderRows(flashId) {
+    var html = '', visible = 0;
+    rows.forEach(function (r) {
+      var why = canSelect(r);
+      if (why) visible++;
+      if (!why && !showHidden) return;
+      html += '<li class="rr-row' + (why ? '' : ' hidden') + (r.id === flashId ? ' flash' : '') + '">' +
+        '<span class="rr-main"><span class="rr-t">' + esc(r.title) + '</span>' +
+        '<span class="rr-m">#' + r.id + ' · by ' + NAMES[r.author] + '</span></span>' +
+        '<span class="rr-st ' + r.status + '">' + r.status + '</span>' +
+        (why
+          ? '<span class="rr-acts"><button type="button" class="rr-btn" data-act="edit" data-id="' + r.id + '">Edit</button>' +
+            (r.status === 'draft' ? '<button type="button" class="rr-btn" data-act="publish" data-id="' + r.id + '">Publish</button>' : '') +
+            '<button type="button" class="rr-btn" data-act="delete" data-id="' + r.id + '">Delete</button></span>' +
+            '<span class="rr-why">visible because ' + why + '</span>'
+          : '<span class="rr-why">filtered out by posts_select: this user never receives this row</span>') +
+        '</li>';
+    });
+    if (!visible && !showHidden) html = '<li class="rr-empty">select returned 0 rows</li>';
+    rowsEl.innerHTML = html;
+  }
+
+  function log(kind, sql, result, explain) {
+    var empty = logEl.querySelector('.rr-log-empty');
+    if (empty) empty.remove();
+    var el = document.createElement('div');
+    el.className = 'rr-entry ' + kind;
+    el.innerHTML = '<p class="rr-sql">' + esc(sql) + '</p><p class="rr-res">' + esc(result) + '</p><p class="rr-exp">' + explain + '</p>';
+    logEl.prepend(el);
+    while (logEl.children.length > 3) logEl.lastElementChild.remove();
+  }
+
+  function denyAnon(sql) {
+    log('err', sql, 'ERROR 42501: permission denied for table posts',
+      'Stopped at the GRANT layer, before RLS: <code>anon</code> was only granted <code>select</code>.');
+  }
+
+  function act(kind, id) {
+    var r = rows.find(function (x) { return x.id === id; });
+    var who = me.id ? me.name + ' (' + me.role + ')' : 'A visitor';
+
+    if (kind === 'edit') {
+      var sql = 'update posts set title = title || \' (edited)\' where id = ' + id + ';';
+      if (!me.id) return denyAnon(sql);
+      var viaOwn = updOwnUsing(r), viaEd = updEditor();
+      if (!viaOwn && !viaEd) {
+        return log('zero', sql, 'UPDATE 0', who + ' can see this row but no update policy\'s <code>using</code> matches it, so it is silently skipped. No error: the app has to treat 0 rows as "not allowed".');
+      }
+      r.title += ' (edited)';
+      renderRows(id);
+      return log('ok', sql, 'UPDATE 1', 'Allowed by <code>' + (viaOwn ? 'posts_update_own_draft' : 'posts_update_editor') + '</code>: <code>using</code> found the row and the new row passed <code>with check</code>.');
+    }
+
+    if (kind === 'publish') {
+      var sqlP = 'update posts set status = \'published\' where id = ' + id + ';';
+      if (!me.id) return denyAnon(sqlP);
+      var ownP = updOwnUsing(r), edP = updEditor();
+      if (!ownP && !edP) {
+        return log('zero', sqlP, 'UPDATE 0', 'No update policy\'s <code>using</code> matches this row for ' + who + ', so nothing changes and no error is raised.');
+      }
+      if (!edP) {
+        return log('err', sqlP, 'ERROR 42501: new row violates row-level security policy for table "posts"',
+          '<code>using</code> let ' + who + ' reach their own draft, but the new row fails every <code>with check</code>: <code>posts_update_own_draft</code> requires <code>status = \'draft\'</code>. This is what stops authors publishing themselves.');
+      }
+      r.status = 'published';
+      renderRows(id);
+      return log('ok', sqlP, 'UPDATE 1', 'Allowed by <code>posts_update_editor</code>: editors and admins may change the status.');
+    }
+
+    if (kind === 'delete') {
+      var sqlD = 'delete from posts where id = ' + id + ';';
+      if (!me.id) return denyAnon(sqlD);
+      if (!hasRole(['admin'])) {
+        return log('zero', sqlD, 'DELETE 0', 'Only <code>posts_delete_admin</code> allows deletes, and its <code>using</code> is false for ' + who + '. The row stays, silently.');
+      }
+      rows = rows.filter(function (x) { return x.id !== id; });
+      renderRows();
+      return log('ok', sqlD, 'DELETE 1', 'Allowed by <code>posts_delete_admin</code>.');
+    }
+
+    if (kind === 'new') {
+      var title = 'Draft #' + nextId;
+      var sqlN = 'insert into posts (title, status, author_id)\nvalues (\'' + title + '\', \'draft\', auth.uid());';
+      if (!me.id) return denyAnon(sqlN);
+      if (!hasRole(['author', 'editor', 'admin'])) {
+        return log('err', sqlN, 'ERROR 42501: new row violates row-level security policy for table "posts"',
+          'Inserts are checked with <code>with check</code>, and a failed check is an error, not 0 rows. <code>posts_insert</code> requires the author, editor or admin role.');
+      }
+      rows.push({ id: nextId, title: title, status: 'draft', author: me.id });
+      renderRows(nextId++);
+      return log('ok', sqlN, 'INSERT 0 1', 'Allowed by <code>posts_insert</code>: the row is a draft owned by the user who inserted it.');
+    }
+  }
+
+  usersEl.addEventListener('click', function (e) {
+    var b = e.target.closest('.rr-user'); if (!b) return;
+    me = USERS[+b.dataset.i];
+    renderUsers(); renderRows();
+  });
+  usersEl.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    var i = USERS.indexOf(me) + (e.key === 'ArrowRight' ? 1 : -1);
+    me = USERS[(i + USERS.length) % USERS.length];
+    renderUsers(); renderRows();
+    usersEl.querySelector('[aria-checked="true"]').focus();
+  });
+  rowsEl.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]'); if (b) act(b.dataset.act, +b.dataset.id);
+  });
+  $('.rr-new').addEventListener('click', function () { act('new'); });
+  $('.rr-reset').addEventListener('click', function () {
+    reset(); renderRows();
+    logEl.innerHTML = '<p class="rr-log-empty">Data reset. Click an action to see the query, the result and the policy that decided it.</p>';
+  });
+  $('.rr-hidden').addEventListener('change', function (e) { showHidden = e.target.checked; renderRows(); });
+
+  renderUsers(); renderRows();
+  root.classList.add('ready');
+})();
+</script>

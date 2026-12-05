@@ -60,3 +60,9 @@ Trang hiện chạy ở `phoenix-teal-kappa.vercel.app`. Nếu đổi sang đị
 ## Sau khi lên mạng
 - Dán link vào LinkedIn Post Inspector và Facebook Sharing Debugger để làm mới ảnh xem trước.
 - Mỗi lần đẩy mã lên `main`, Vercel tự đăng lại.
+
+### Series, demos and share images
+
+- **Series:** define a series and its parts in `blog/series.json` (parts without a `slug` show as "coming soon"). In a post, set `series: <key>` in the front matter and add the post's `slug` to that series' parts. The build adds the "Part n of m" box, previous/next links and the page `/blog/series/<key>`.
+- **Interactive demos:** put a self-contained HTML fragment (markup, `<style>`, `<script>`) in `blog/demos/<name>.html`, then write `::demo[<name>]` on its own line in a post. Add `class="demo-ui"` to the interactive part and `class="demo-fallback"` to text shown when JavaScript is off; the script must add `ready` to its `.demo` container.
+- **Share images:** `npm run blog` draws a 1200×630 image for every post, series and the blog index into `blog/og/` and sets `og:image` / `twitter:image`. Commit the PNGs with the pages.

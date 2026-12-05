@@ -4,7 +4,7 @@ description: How I design roles, JWT claims and RLS policies so the database, no
 date: 2026-12-05
 tags: [Supabase, PostgreSQL, Security, NextJS, RBAC]
 slug: supabase-rbac
-series: Supabase, from the inside
+series: supabase
 ---
 
 In a traditional web app, your backend sits between the browser and the database, and that is where you check permissions. Supabase removes that middle layer: the browser talks to Postgres through an auto-generated API, using a key that is public by design.
@@ -221,6 +221,10 @@ Three details carry most of the weight here:
 - **`using` versus `with check`.** `using` filters the rows a user may read, update or delete. `with check` validates the new row after an insert or update. An author can edit their draft because of `using`; `with check (status = 'draft')` is what stops them from publishing it themselves or reassigning it to someone else.
 - **Permissive policies combine with OR.** The two update policies don't conflict: a row is updatable if either one allows it.
 - **Wrapping in `(select ...)`.** `(select auth.uid())` lets Postgres evaluate the function once per query instead of once per row, which matters on large tables. An index on `author_id` does the rest.
+
+The fastest way to feel how these policies combine is to run them. The demo below applies the same rules to a small `posts` table: switch users, then try to edit, publish or delete.
+
+::demo[rls-roles]
 
 ## Step 6: The frontend shows, the database decides
 
