@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Role-Based Access Control in Supabase: From Login to Row Level Security | Hanh Doan</title>
+<meta name="description" content="How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.">
+<meta name="author" content="Hanh Doan">
+<meta name="theme-color" content="#070A12">
+<link rel="canonical" href="https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="alternate" type="application/rss+xml" title="Hanh Doan, writing" href="/blog/rss.xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Hanh Doan">
+<meta property="og:title" content="Role-Based Access Control in Supabase: From Login to Row Level Security | Hanh Doan">
+<meta property="og:description" content="How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.">
+<meta property="og:url" content="https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac">
+<meta property="og:image" content="https://phoenix-teal-kappa.vercel.app/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="article:published_time" content="2026-12-05">
+<meta property="article:tag" content="Supabase">
+<meta property="article:tag" content="PostgreSQL">
+<meta property="article:tag" content="Security">
+<meta property="article:tag" content="NextJS">
+<meta property="article:tag" content="RBAC">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Role-Based Access Control in Supabase: From Login to Row Level Security | Hanh Doan">
+<meta name="twitter:description" content="How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.">
+<meta name="twitter:image" content="https://phoenix-teal-kappa.vercel.app/og.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400..700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<link rel="stylesheet" href="/blog/blog.css">
+</head>
+<body>
+<header class="bhead">
+  <div class="bwrap bhead-in">
+    <a class="brand" href="/"><i aria-hidden="true"></i>Hanh Doan</a>
+    <nav aria-label="Site">
+      <a href="/#work">Work</a>
+      <a href="/blog" aria-current="page">Writing</a>
+      <a href="/#contact">Contact</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <div class="bwrap">
+    <a class="back" href="/blog">&larr; All writing</a>
+    <header class="post-head">
+      <p class="label">Supabase, from the inside</p>
+      <h1>Role-Based Access Control in Supabase: From Login to Row Level Security</h1>
+      <p class="dek">How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.</p>
+      <p class="meta"><time datetime="2026-12-05">5 December 2026</time> &middot; 7 min read</p>
+      <div class="tags"><span class="tag">Supabase</span><span class="tag">PostgreSQL</span><span class="tag">Security</span><span class="tag">NextJS</span><span class="tag">RBAC</span></div>
+    </header>
+    <div class="post-grid">
+      <article class="prose">
+<p>In a traditional web app, your backend sits between the browser and the database, and that is where you check permissions. Supabase removes that middle layer: the browser talks to Postgres through an auto-generated API, using a key that is public by design.</p>
+<p>So where does authorization live? In the database itself. This article walks through how I design role-based access control (RBAC) in Supabase, using a small blog with four roles as the example: the schema, how a role travels from a table into a JWT, the policies that enforce it, and how to test that users can&#39;t see each other&#39;s data.</p>
+<h2 id="the-three-layers-every-request-goes-through"><a class="anchor" href="#the-three-layers-every-request-goes-through" aria-hidden="true" tabindex="-1">#</a>The three layers every request goes through</h2>
+<p>Every request from the client passes three checks before it reaches a row:</p>
+<div class="code"><button class="copy" type="button">Copy</button><pre><code class="hljs language-"> Browser ──JWT──► 1. Auth        &quot;Who are you?&quot;           (Supabase Auth issues a signed JWT)
+                  2. GRANT       &quot;Can your role touch this table at all?&quot;
+                  3. RLS         &quot;Which rows can you see or change?&quot;
+                       │
+                       ▼
+                  Only the rows that pass</code></pre></div>
+<ul>
+<li><strong>Auth</strong> issues a short-lived, signed JWT after login. Postgres reads it through <code>auth.uid()</code> (the user&#39;s id) and <code>auth.jwt()</code> (all claims).</li>
+<li><strong>GRANT</strong> decides whether the Postgres role (<code>anon</code> for signed-out visitors, <code>authenticated</code> for signed-in users) can select, insert, update or delete on a table.</li>
+<li><strong>Row Level Security (RLS)</strong> acts like an invisible <code>WHERE</code> clause that Postgres appends to every query.</li>
+</ul>
+<p>Two details matter in practice. RLS filters silently: a blocked <code>select</code> returns an empty list and a blocked <code>update</code> affects zero rows, with no error. And on newer Supabase projects, tables in the <code>public</code> schema are no longer exposed to the API automatically, so you need explicit <code>GRANT</code> statements as well as policies.</p>
+<h2 id="the-example-a-blog-with-four-roles"><a class="anchor" href="#the-example-a-blog-with-four-roles" aria-hidden="true" tabindex="-1">#</a>The example: a blog with four roles</h2>
+<p>Before writing any SQL, I agree on a permission matrix. It is both the spec for the policies and the list of test cases later.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th align="center">reader</th>
+<th align="center">author</th>
+<th align="center">editor</th>
+<th align="center">admin</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Read published posts</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Read own drafts</td>
+<td align="center">–</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Read other people&#39;s drafts</td>
+<td align="center">✗</td>
+<td align="center">✗</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Create a draft</td>
+<td align="center">✗</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Edit own draft</td>
+<td align="center">–</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Edit any post</td>
+<td align="center">✗</td>
+<td align="center">✗</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Publish</td>
+<td align="center">✗</td>
+<td align="center">✗</td>
+<td align="center">✓</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Delete posts</td>
+<td align="center">✗</td>
+<td align="center">✗</td>
+<td align="center">✗</td>
+<td align="center">✓</td>
+</tr>
+<tr>
+<td>Change other users&#39; roles</td>
+<td align="center">✗</td>
+<td align="center">✗</td>
+<td align="center">✗</td>
+<td align="center">✓</td>
+</tr>
+</tbody></table>
+</div><p>The roles form a ladder: each one includes the permissions of the one before it. That is why one role per user is enough here.</p>
+<h2 id="step-1-keep-roles-in-their-own-table"><a class="anchor" href="#step-1-keep-roles-in-their-own-table" aria-hidden="true" tabindex="-1">#</a>Step 1: Keep roles in their own table</h2>
+<div class="code"><span class="code-lang">sql</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-sql"><span class="hljs-keyword">create</span> type public.app_role <span class="hljs-keyword">as</span> enum (<span class="hljs-string">&#x27;reader&#x27;</span>, <span class="hljs-string">&#x27;author&#x27;</span>, <span class="hljs-string">&#x27;editor&#x27;</span>, <span class="hljs-string">&#x27;admin&#x27;</span>);
+
+<span class="hljs-keyword">create table</span> public.profiles (
+  id uuid <span class="hljs-keyword">primary key</span> <span class="hljs-keyword">references</span> auth.users <span class="hljs-keyword">on</span> <span class="hljs-keyword">delete</span> cascade,
+  display_name text,
+  avatar_url text
+);
+
+<span class="hljs-keyword">create table</span> public.user_roles (
+  user_id uuid <span class="hljs-keyword">primary key</span> <span class="hljs-keyword">references</span> auth.users <span class="hljs-keyword">on</span> <span class="hljs-keyword">delete</span> cascade,
+  role public.app_role <span class="hljs-keyword">not null</span> <span class="hljs-keyword">default</span> <span class="hljs-string">&#x27;reader&#x27;</span>
+);
+
+<span class="hljs-keyword">create table</span> public.posts (
+  id <span class="hljs-type">bigint</span> <span class="hljs-keyword">primary key</span> generated always <span class="hljs-keyword">as</span> <span class="hljs-keyword">identity</span>,
+  author_id uuid <span class="hljs-keyword">not null</span> <span class="hljs-keyword">default</span> auth.uid() <span class="hljs-keyword">references</span> public.profiles <span class="hljs-keyword">on</span> <span class="hljs-keyword">delete</span> cascade,
+  title text <span class="hljs-keyword">not null</span>,
+  content text,
+  status text <span class="hljs-keyword">not null</span> <span class="hljs-keyword">default</span> <span class="hljs-string">&#x27;draft&#x27;</span> <span class="hljs-keyword">check</span> (status <span class="hljs-keyword">in</span> (<span class="hljs-string">&#x27;draft&#x27;</span>, <span class="hljs-string">&#x27;published&#x27;</span>)),
+  created_at timestamptz <span class="hljs-keyword">not null</span> <span class="hljs-keyword">default</span> now()
+);
+<span class="hljs-keyword">create</span> index <span class="hljs-keyword">on</span> public.posts (author_id);</code></pre></div>
+<p>Why a separate <code>user_roles</code> table instead of a <code>role</code> column on <code>profiles</code>? Users are allowed to edit their own profile. If the role lived there, one <code>update</code> from the browser console would make anyone an admin. For the same reason, the role must never live in <code>user_metadata</code>, which users can change themselves through <code>supabase.auth.updateUser()</code>. Only <code>app_metadata</code> and your own tables are safe places for authorization data.</p>
+<h2 id="step-2-assign-a-default-role-with-a-trigger"><a class="anchor" href="#step-2-assign-a-default-role-with-a-trigger" aria-hidden="true" tabindex="-1">#</a>Step 2: Assign a default role with a trigger</h2>
+<p>New users should get a profile and the <code>reader</code> role automatically, without the frontend doing anything:</p>
+<div class="code"><span class="code-lang">sql</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-sql"><span class="hljs-keyword">create</span> <span class="hljs-keyword">or</span> replace <span class="hljs-keyword">function</span> public.handle_new_user()
+<span class="hljs-keyword">returns</span> <span class="hljs-keyword">trigger</span>
+<span class="hljs-keyword">language</span> plpgsql
+security definer
+<span class="hljs-keyword">set</span> search_path <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;&#x27;</span>
+<span class="hljs-keyword">as</span> $$
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">insert into</span> public.profiles (id, display_name)
+  <span class="hljs-keyword">values</span> (new.id, new.raw_user_meta_data <span class="hljs-operator">-</span><span class="hljs-operator">&gt;&gt;</span> <span class="hljs-string">&#x27;display_name&#x27;</span>);
+
+  <span class="hljs-keyword">insert into</span> public.user_roles (user_id) <span class="hljs-keyword">values</span> (new.id);  <span class="hljs-comment">-- defaults to &#x27;reader&#x27;</span>
+  <span class="hljs-keyword">return</span> <span class="hljs-keyword">new</span>;
+<span class="hljs-keyword">end</span>;
+$$;
+
+<span class="hljs-keyword">create</span> <span class="hljs-keyword">trigger</span> on_auth_user_created
+  after <span class="hljs-keyword">insert</span> <span class="hljs-keyword">on</span> auth.users
+  <span class="hljs-keyword">for</span> <span class="hljs-keyword">each</span> <span class="hljs-type">row</span> <span class="hljs-keyword">execute</span> <span class="hljs-keyword">function</span> public.handle_new_user();</code></pre></div>
+<p><code>security definer</code> lets the function write to tables that the new user cannot write to yet. Every <code>security definer</code> function should also set <code>search_path = &#39;&#39;</code> and use fully qualified table names, so nobody can shadow <code>public.user_roles</code> with a table of the same name in another schema.</p>
+<p>One thing to remember: if this trigger fails, sign-up fails too, with the generic message &quot;Database error saving new user&quot;. The real error is in the Postgres logs.</p>
+<h2 id="step-3-put-the-role-into-the-jwt"><a class="anchor" href="#step-3-put-the-role-into-the-jwt" aria-hidden="true" tabindex="-1">#</a>Step 3: Put the role into the JWT</h2>
+<p>Policies need to know the current user&#39;s role. They could query <code>user_roles</code> on every request, or they could read the role from the JWT that already comes with the request. Supabase&#39;s Custom Access Token Hook makes the second option possible: it runs right before a token is issued and can add claims to it.</p>
+<div class="code"><span class="code-lang">sql</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-sql"><span class="hljs-keyword">create</span> <span class="hljs-keyword">or</span> replace <span class="hljs-keyword">function</span> public.custom_access_token_hook(event jsonb)
+<span class="hljs-keyword">returns</span> jsonb
+<span class="hljs-keyword">language</span> plpgsql
+stable
+<span class="hljs-keyword">as</span> $$
+<span class="hljs-keyword">declare</span>
+  claims jsonb :<span class="hljs-operator">=</span> event <span class="hljs-operator">-</span><span class="hljs-operator">&gt;</span> <span class="hljs-string">&#x27;claims&#x27;</span>;
+  user_role public.app_role;
+<span class="hljs-keyword">begin</span>
+  <span class="hljs-keyword">select</span> role <span class="hljs-keyword">into</span> user_role
+  <span class="hljs-keyword">from</span> public.user_roles
+  <span class="hljs-keyword">where</span> user_id <span class="hljs-operator">=</span> (event <span class="hljs-operator">-</span><span class="hljs-operator">&gt;&gt;</span> <span class="hljs-string">&#x27;user_id&#x27;</span>)::uuid;
+
+  claims :<span class="hljs-operator">=</span> jsonb_set(claims, <span class="hljs-string">&#x27;{user_role}&#x27;</span>, to_jsonb(<span class="hljs-built_in">coalesce</span>(user_role::text, <span class="hljs-string">&#x27;reader&#x27;</span>)));
+  <span class="hljs-keyword">return</span> jsonb_set(event, <span class="hljs-string">&#x27;{claims}&#x27;</span>, claims);
+<span class="hljs-keyword">end</span>;
+$$;
+
+<span class="hljs-keyword">grant</span> usage <span class="hljs-keyword">on</span> schema public <span class="hljs-keyword">to</span> supabase_auth_admin;
+<span class="hljs-keyword">grant</span> <span class="hljs-keyword">execute</span> <span class="hljs-keyword">on</span> <span class="hljs-keyword">function</span> public.custom_access_token_hook <span class="hljs-keyword">to</span> supabase_auth_admin;
+<span class="hljs-keyword">revoke</span> <span class="hljs-keyword">execute</span> <span class="hljs-keyword">on</span> <span class="hljs-keyword">function</span> public.custom_access_token_hook <span class="hljs-keyword">from</span> authenticated, anon, public;
+<span class="hljs-keyword">grant</span> <span class="hljs-keyword">select</span> <span class="hljs-keyword">on</span> public.user_roles <span class="hljs-keyword">to</span> supabase_auth_admin;
+<span class="hljs-keyword">create</span> policy &quot;auth admin reads roles&quot; <span class="hljs-keyword">on</span> public.user_roles
+  <span class="hljs-keyword">for</span> <span class="hljs-keyword">select</span> <span class="hljs-keyword">to</span> supabase_auth_admin <span class="hljs-keyword">using</span> (<span class="hljs-literal">true</span>);</code></pre></div>
+<p>After enabling the hook in the dashboard, a decoded token looks like this:</p>
+<div class="code"><span class="code-lang">json</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;sub&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;8a1e2c4b-...&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;role&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;authenticated&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;aal&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;aal1&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;user_role&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;author&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;exp&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1764573600</span>
+<span class="hljs-punctuation">}</span></code></pre></div>
+<p><code>role</code> is the Postgres role used for GRANT checks. <code>user_role</code> is the application role the hook added. The token is signed, so a user who edits <code>author</code> to <code>admin</code> invalidates the signature and the request is rejected.</p>
+<p>The hook runs when a token is issued (at login and on each refresh), not on every request. That is the point: the role is looked up roughly once an hour instead of on every query. It also avoids a classic problem, a policy on <code>user_roles</code> that queries <code>user_roles</code> and fails with infinite recursion.</p>
+<p>The trade-off is staleness. If an admin changes someone&#39;s role, the old token keeps the old role until it is refreshed. For promotions that delay is usually fine. For revoking access, I force a session refresh, shorten the token lifetime, or let the most sensitive policies query the table directly.</p>
+<h2 id="step-4-one-helper-for-every-policy"><a class="anchor" href="#step-4-one-helper-for-every-policy" aria-hidden="true" tabindex="-1">#</a>Step 4: One helper for every policy</h2>
+<div class="code"><span class="code-lang">sql</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-sql"><span class="hljs-keyword">create</span> <span class="hljs-keyword">or</span> replace <span class="hljs-keyword">function</span> public.has_role(roles public.app_role[])
+<span class="hljs-keyword">returns</span> <span class="hljs-type">boolean</span>
+<span class="hljs-keyword">language</span> <span class="hljs-keyword">sql</span>
+stable
+<span class="hljs-keyword">set</span> search_path <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;&#x27;</span>
+<span class="hljs-keyword">as</span> $$
+  <span class="hljs-keyword">select</span> <span class="hljs-built_in">coalesce</span>((auth.jwt() <span class="hljs-operator">-</span><span class="hljs-operator">&gt;&gt;</span> <span class="hljs-string">&#x27;user_role&#x27;</span>)::public.app_role <span class="hljs-operator">=</span> <span class="hljs-keyword">any</span> (roles), <span class="hljs-literal">false</span>)
+     <span class="hljs-keyword">and</span> <span class="hljs-built_in">coalesce</span>((auth.jwt() <span class="hljs-operator">-</span><span class="hljs-operator">&gt;&gt;</span> <span class="hljs-string">&#x27;is_anonymous&#x27;</span>)::<span class="hljs-type">boolean</span>, <span class="hljs-literal">false</span>) <span class="hljs-operator">=</span> <span class="hljs-literal">false</span>;
+$$;</code></pre></div>
+<p>Anonymous sign-ins still get the <code>authenticated</code> Postgres role, so the helper also rules them out. Keeping the logic in one function pays off later: if the app moves to multiple roles per user, only this function has to change, and no policy needs rewriting.</p>
+<h2 id="step-5-policies-with-using-and-with-check"><a class="anchor" href="#step-5-policies-with-using-and-with-check" aria-hidden="true" tabindex="-1">#</a>Step 5: Policies with <code>using</code> and <code>with check</code></h2>
+<div class="code"><span class="code-lang">sql</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-sql"><span class="hljs-keyword">alter table</span> public.posts enable <span class="hljs-type">row</span> level security;
+
+<span class="hljs-keyword">grant</span> <span class="hljs-keyword">select</span> <span class="hljs-keyword">on</span> public.posts <span class="hljs-keyword">to</span> anon, authenticated;
+<span class="hljs-keyword">grant</span> <span class="hljs-keyword">insert</span>, <span class="hljs-keyword">update</span>, <span class="hljs-keyword">delete</span> <span class="hljs-keyword">on</span> public.posts <span class="hljs-keyword">to</span> authenticated;
+
+<span class="hljs-comment">-- Read: published posts, your own drafts, or everything for editors and admins</span>
+<span class="hljs-keyword">create</span> policy posts_select <span class="hljs-keyword">on</span> public.posts
+  <span class="hljs-keyword">for</span> <span class="hljs-keyword">select</span> <span class="hljs-keyword">to</span> anon, authenticated
+  <span class="hljs-keyword">using</span> (
+    status <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;published&#x27;</span>
+    <span class="hljs-keyword">or</span> author_id <span class="hljs-operator">=</span> (<span class="hljs-keyword">select</span> auth.uid())
+    <span class="hljs-keyword">or</span> (<span class="hljs-keyword">select</span> public.has_role(<span class="hljs-string">&#x27;{editor,admin}&#x27;</span>))
+  );
+
+<span class="hljs-comment">-- Create: authors and above, always as a draft of their own</span>
+<span class="hljs-keyword">create</span> policy posts_insert <span class="hljs-keyword">on</span> public.posts
+  <span class="hljs-keyword">for</span> <span class="hljs-keyword">insert</span> <span class="hljs-keyword">to</span> authenticated
+  <span class="hljs-keyword">with</span> <span class="hljs-keyword">check</span> (
+    author_id <span class="hljs-operator">=</span> (<span class="hljs-keyword">select</span> auth.uid())
+    <span class="hljs-keyword">and</span> status <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;draft&#x27;</span>
+    <span class="hljs-keyword">and</span> (<span class="hljs-keyword">select</span> public.has_role(<span class="hljs-string">&#x27;{author,editor,admin}&#x27;</span>))
+  );
+
+<span class="hljs-comment">-- Authors edit their own drafts, and the result must still be their own draft</span>
+<span class="hljs-keyword">create</span> policy posts_update_own_draft <span class="hljs-keyword">on</span> public.posts
+  <span class="hljs-keyword">for</span> <span class="hljs-keyword">update</span> <span class="hljs-keyword">to</span> authenticated
+  <span class="hljs-keyword">using</span> (author_id <span class="hljs-operator">=</span> (<span class="hljs-keyword">select</span> auth.uid()) <span class="hljs-keyword">and</span> status <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;draft&#x27;</span>
+         <span class="hljs-keyword">and</span> (<span class="hljs-keyword">select</span> public.has_role(<span class="hljs-string">&#x27;{author}&#x27;</span>)))
+  <span class="hljs-keyword">with</span> <span class="hljs-keyword">check</span> (author_id <span class="hljs-operator">=</span> (<span class="hljs-keyword">select</span> auth.uid()) <span class="hljs-keyword">and</span> status <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;draft&#x27;</span>);
+
+<span class="hljs-comment">-- Editors and admins edit anything, including the status</span>
+<span class="hljs-keyword">create</span> policy posts_update_editor <span class="hljs-keyword">on</span> public.posts
+  <span class="hljs-keyword">for</span> <span class="hljs-keyword">update</span> <span class="hljs-keyword">to</span> authenticated
+  <span class="hljs-keyword">using</span> ((<span class="hljs-keyword">select</span> public.has_role(<span class="hljs-string">&#x27;{editor,admin}&#x27;</span>)))
+  <span class="hljs-keyword">with</span> <span class="hljs-keyword">check</span> ((<span class="hljs-keyword">select</span> public.has_role(<span class="hljs-string">&#x27;{editor,admin}&#x27;</span>)));
+
+<span class="hljs-comment">-- Only admins delete</span>
+<span class="hljs-keyword">create</span> policy posts_delete_admin <span class="hljs-keyword">on</span> public.posts
+  <span class="hljs-keyword">for</span> <span class="hljs-keyword">delete</span> <span class="hljs-keyword">to</span> authenticated
+  <span class="hljs-keyword">using</span> ((<span class="hljs-keyword">select</span> public.has_role(<span class="hljs-string">&#x27;{admin}&#x27;</span>)));</code></pre></div>
+<p>Three details carry most of the weight here:</p>
+<ul>
+<li><strong><code>using</code> versus <code>with check</code>.</strong> <code>using</code> filters the rows a user may read, update or delete. <code>with check</code> validates the new row after an insert or update. An author can edit their draft because of <code>using</code>; <code>with check (status = &#39;draft&#39;)</code> is what stops them from publishing it themselves or reassigning it to someone else.</li>
+<li><strong>Permissive policies combine with OR.</strong> The two update policies don&#39;t conflict: a row is updatable if either one allows it.</li>
+<li><strong>Wrapping in <code>(select ...)</code>.</strong> <code>(select auth.uid())</code> lets Postgres evaluate the function once per query instead of once per row, which matters on large tables. An index on <code>author_id</code> does the rest.</li>
+</ul>
+<h2 id="step-6-the-frontend-shows-the-database-decides"><a class="anchor" href="#step-6-the-frontend-shows-the-database-decides" aria-hidden="true" tabindex="-1">#</a>Step 6: The frontend shows, the database decides</h2>
+<p>In a Next.js App Router project, I read the role on the server to decide which buttons to render:</p>
+<div class="code"><span class="code-lang">ts</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-ts"><span class="hljs-keyword">const</span> supabase = <span class="hljs-keyword">await</span> <span class="hljs-title function_">createClient</span>()            <span class="hljs-comment">// @supabase/ssr, session stored in cookies</span>
+<span class="hljs-keyword">const</span> { data } = <span class="hljs-keyword">await</span> supabase.<span class="hljs-property">auth</span>.<span class="hljs-title function_">getClaims</span>() <span class="hljs-comment">// verifies the JWT signature</span>
+<span class="hljs-keyword">const</span> role = data?.<span class="hljs-property">claims</span>?.<span class="hljs-property">user_role</span>
+
+<span class="hljs-comment">// Show &quot;Publish&quot; only to editors and admins</span></code></pre></div>
+<p>Hiding a button is a convenience, not a security measure. Anyone can call the API directly with the public key and their own token, and RLS will still return zero rows. Two rules keep it that way: on the server, verify the user with <code>getClaims()</code> (or <code>getUser()</code> when you need fresh user data), never by trusting <code>getSession()</code>, which only reads a cookie; and keep the secret key, which bypasses RLS entirely, out of anything that runs for a user request.</p>
+<h2 id="step-7-test-that-roles-can-t-see-each-other-s-data"><a class="anchor" href="#step-7-test-that-roles-can-t-see-each-other-s-data" aria-hidden="true" tabindex="-1">#</a>Step 7: Test that roles can&#39;t see each other&#39;s data</h2>
+<p>The permission matrix from the start becomes the test plan. Because RLS fails silently, the tests check <strong>row counts</strong>, not errors:</p>
+<div class="code"><span class="code-lang">ts</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-ts"><span class="hljs-comment">// Each role gets its own signed-in client</span>
+<span class="hljs-keyword">const</span> { data } = <span class="hljs-keyword">await</span> authorClient
+  .<span class="hljs-title function_">from</span>(<span class="hljs-string">&#x27;posts&#x27;</span>)
+  .<span class="hljs-title function_">update</span>({ <span class="hljs-attr">title</span>: <span class="hljs-string">&#x27;x&#x27;</span> })
+  .<span class="hljs-title function_">eq</span>(<span class="hljs-string">&#x27;id&#x27;</span>, otherAuthorsPostId)
+  .<span class="hljs-title function_">select</span>()
+
+<span class="hljs-title function_">expect</span>(data).<span class="hljs-title function_">toHaveLength</span>(<span class="hljs-number">0</span>)   <span class="hljs-comment">// blocked by RLS: no error, just no rows</span></code></pre></div>
+<p>The same checks run in SQL with pgTAP, by impersonating a role inside a transaction:</p>
+<div class="code"><span class="code-lang">sql</span><button class="copy" type="button">Copy</button><pre><code class="hljs language-sql"><span class="hljs-keyword">begin</span>;
+<span class="hljs-keyword">select</span> plan(<span class="hljs-number">1</span>);
+
+<span class="hljs-keyword">set</span> <span class="hljs-keyword">local</span> role authenticated;
+<span class="hljs-keyword">select</span> set_config(<span class="hljs-string">&#x27;request.jwt.claims&#x27;</span>,
+  <span class="hljs-string">&#x27;{&quot;sub&quot;:&quot;&lt;reader-id&gt;&quot;,&quot;role&quot;:&quot;authenticated&quot;,&quot;user_role&quot;:&quot;reader&quot;}&#x27;</span>, <span class="hljs-literal">true</span>);
+
+<span class="hljs-keyword">select</span> is_empty(
+  $$ <span class="hljs-keyword">select</span> id <span class="hljs-keyword">from</span> public.posts <span class="hljs-keyword">where</span> status <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;draft&#x27;</span> $$,
+  <span class="hljs-string">&#x27;Readers cannot see drafts&#x27;</span>
+);
+
+<span class="hljs-keyword">select</span> <span class="hljs-operator">*</span> <span class="hljs-keyword">from</span> finish();
+<span class="hljs-keyword">rollback</span>;</code></pre></div>
+<p><code>supabase test db</code> runs these locally and in CI on every pull request, so a policy change that leaks data is caught before it is merged. One habit worth keeping: never test RLS from the SQL editor as the <code>postgres</code> role, because it bypasses RLS and makes every policy look fine.</p>
+<h2 id="pitfalls-to-check-for-in-every-supabase-project"><a class="anchor" href="#pitfalls-to-check-for-in-every-supabase-project" aria-hidden="true" tabindex="-1">#</a>Pitfalls to check for in every Supabase project</h2>
+<ul>
+<li>Tables created with SQL but without <code>enable row level security</code>.</li>
+<li>Policies that read roles from <code>user_metadata</code>.</li>
+<li>Views created without <code>with (security_invoker = true)</code>. By default a view runs with its owner&#39;s privileges and skips RLS on the underlying tables.</li>
+<li><code>security definer</code> functions in the <code>public</code> schema without a fixed <code>search_path</code> and without revoking execute from <code>anon</code> and <code>public</code>.</li>
+<li>The secret key, or the legacy <code>service_role</code> key, in frontend environment variables.</li>
+<li>Missing <code>GRANT</code> statements on newer projects, which show up as <code>permission denied for table</code>.</li>
+<li>Forgetting that anonymous users are <code>authenticated</code> too.</li>
+</ul>
+<p>Supabase&#39;s Security Advisor in the dashboard flags several of these automatically, so it is worth running before every release.</p>
+<h2 id="where-this-design-goes-next"><a class="anchor" href="#where-this-design-goes-next" aria-hidden="true" tabindex="-1">#</a>Where this design goes next</h2>
+<p>This setup covers apps where roles form a ladder. When requirements grow:</p>
+<ul>
+<li><strong>Independent roles</strong> (for example, an author who also moderates comments): change the primary key of <code>user_roles</code> to <code>(user_id, role)</code>, put an array of roles in the JWT, and update <code>has_role()</code> to check for overlap. The policies stay the same.</li>
+<li><strong>Multi-tenant apps</strong> (one app, many companies): replace <code>user_roles</code> with a <code>memberships(org_id, user_id, role)</code> table, add <code>org_id</code> to every table, and filter with <code>org_id in (select my_org_ids())</code>. The role then belongs to a membership rather than to a user.</li>
+<li><strong>Fine-grained rules</strong> (an editor who can only publish in their own category): move from roles to a permissions table.</li>
+</ul>
+<p>The underlying idea doesn&#39;t change: decide who can see what in the database, keep the role somewhere the user can&#39;t edit, and prove it with tests that count rows for every role.</p>
+
+      </article>
+      <aside class="toc" aria-label="On this page"><p>On this page</p><ol><li><a href="#the-three-layers-every-request-goes-through">The three layers every request goes through</a></li><li><a href="#the-example-a-blog-with-four-roles">The example: a blog with four roles</a></li><li><a href="#step-1-keep-roles-in-their-own-table">Step 1: Keep roles in their own table</a></li><li><a href="#step-2-assign-a-default-role-with-a-trigger">Step 2: Assign a default role with a trigger</a></li><li><a href="#step-3-put-the-role-into-the-jwt">Step 3: Put the role into the JWT</a></li><li><a href="#step-4-one-helper-for-every-policy">Step 4: One helper for every policy</a></li><li><a href="#step-5-policies-with-using-and-with-check">Step 5: Policies with using and with check</a></li><li><a href="#step-6-the-frontend-shows-the-database-decides">Step 6: The frontend shows, the database decides</a></li><li><a href="#step-7-test-that-roles-can-t-see-each-other-s-data">Step 7: Test that roles can&#39;t see each other&#39;s data</a></li><li><a href="#pitfalls-to-check-for-in-every-supabase-project">Pitfalls to check for in every Supabase project</a></li><li><a href="#where-this-design-goes-next">Where this design goes next</a></li></ol></aside>
+    </div>
+    <section class="cta">
+      <h2>Building something on Supabase?</h2>
+      <p>I design the schema, the access rules and the tests that prove them. Tell me what you are building.</p>
+      <a class="btn" href="/#contact">Get in touch</a>
+    </section>
+  </div>
+</main>
+<footer class="bfoot">
+  <div class="bwrap bfoot-in">
+    <span>&copy; 2026 Hanh Doan</span>
+    <span><a href="/blog/rss.xml">RSS</a> &middot; <a href="/#contact">Contact</a> &middot; <a href="/">Portfolio</a></span>
+  </div>
+</footer>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Role-Based Access Control in Supabase: From Login to Row Level Security","description":"How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.","datePublished":"2026-12-05","author":{"@type":"Person","name":"Hanh Doan","url":"https://phoenix-teal-kappa.vercel.app"},"url":"https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac","keywords":"Supabase, PostgreSQL, Security, NextJS, RBAC"}</script>
+<script>
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('.copy'); if (!b) return;
+  var t = b.parentElement.querySelector('pre').innerText;
+  var done = function (m) { b.textContent = m; setTimeout(function () { b.textContent = 'Copy'; }, 1600); };
+  try { navigator.clipboard.writeText(t).then(function () { done('Copied'); }, function () { done('Select to copy'); }); }
+  catch (err) { done('Select to copy'); }
+});
+</script>
+</body>
+</html>

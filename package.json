@@ -1,0 +1,14 @@
+{
+  "name": "phoenix-portfolio",
+  "private": true,
+  "type": "module",
+  "description": "Static portfolio. The site itself needs no build; `npm run blog` turns blog/posts/*.md into static pages.",
+  "scripts": {
+    "blog": "node scripts/build-blog.mjs"
+  },
+  "devDependencies": {
+    "highlight.js": "11.11.1",
+    "marked": "15.0.12",
+    "marked-highlight": "2.2.1"
+  }
+}

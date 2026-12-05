@@ -9,6 +9,33 @@ Trang tĩnh (HTML, CSS, JS), không cần build.
 - `favicon-*.png`, `apple-touch-icon.png`: biểu tượng tab và màn hình chính
 - `robots.txt`, `sitemap.xml`, `vercel.json`: SEO và cấu hình Vercel
 
+## Blog (`/blog`)
+Trang blog vẫn là HTML tĩnh. Bài viết được soạn bằng Markdown rồi chuyển thành trang HTML bằng một script, sau đó commit cả file HTML. Vercel không cần bước build.
+
+- `blog/posts/*.md`: bài viết. Đầu mỗi file có phần thông tin:
+  ```
+  ---
+  title: Tiêu đề bài
+  description: Một câu mô tả, dùng cho SEO và ảnh xem trước
+  date: 2026-12-05
+  tags: [Supabase, PostgreSQL]
+  slug: ten-duong-dan
+  series: Tên series (không bắt buộc)
+  draft: true   (không bắt buộc, bỏ qua bài này khi build)
+  ---
+  ```
+- `scripts/build-blog.mjs`: tạo `blog/<slug>.html`, `blog/index.html`, `blog/rss.xml` và cập nhật `sitemap.xml`.
+- `blog/blog.css`: giao diện blog, cùng bảng màu với kiểu Film của trang chính.
+
+Viết bài mới:
+```bash
+npm install          # lần đầu
+# tạo blog/posts/ten-bai.md
+npm run blog         # tạo lại các trang HTML
+npx serve .          # xem thử tại http://localhost:3000/blog
+git add . && git commit -m "Post: ..." && git push
+```
+
 ## Chạy thử trên máy
 ```bash
 npx serve .
@@ -28,7 +55,7 @@ Mở địa chỉ hiện ra (thường là http://localhost:3000).
    Framework Preset: **Other**. Để trống Build Command và Output Directory.
 4. Bấm **Deploy**.
 
-Nếu tên `hanhdoan` đã có người dùng, Vercel báo trùng. Khi đó đổi tên (ví dụ `hanh-doan`) và sửa 4 chỗ có `hanhdoan.vercel.app` trong `index.html`, cùng `robots.txt`, `sitemap.xml`.
+Trang hiện chạy ở `phoenix-teal-kappa.vercel.app`. Nếu đổi sang địa chỉ khác (ví dụ thêm tên miền ở Vercel → Settings → Domains), sửa địa chỉ trong 4 thẻ meta ở đầu `index.html`, trong `robots.txt` và hằng số `SITE` trong `scripts/build-blog.mjs`, rồi chạy `npm run blog` để tạo lại blog và `sitemap.xml`.
 
 ## Sau khi lên mạng
 - Dán link vào LinkedIn Post Inspector và Facebook Sharing Debugger để làm mới ảnh xem trước.
