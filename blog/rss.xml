@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Hanh Doan, writing</title>
+    <link>https://phoenix-teal-kappa.vercel.app/blog</link>
+    <description>Notes from building fullstack systems.</description>
+    <language>en</language>
+    <item>
+      <title>Role-Based Access Control in Supabase: From Login to Row Level Security</title>
+      <link>https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac</link>
+      <guid>https://phoenix-teal-kappa.vercel.app/blog/supabase-rbac</guid>
+      <pubDate>Sat, 05 Dec 2026 00:00:00 GMT</pubDate>
+      <description>How I design roles, JWT claims and RLS policies so the database, not the frontend, decides who can see what.</description>
+    </item>
+  </channel>
+</rss>

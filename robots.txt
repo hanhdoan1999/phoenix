@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://hanhdoan.vercel.app/sitemap.xml
+Sitemap: https://phoenix-teal-kappa.vercel.app/sitemap.xml
